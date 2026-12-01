@@ -640,6 +640,9 @@
     board.addEventListener('pointermove', onMove);
     board.addEventListener('pointerup', onUp);
     board.addEventListener('pointercancel', onCancel);
+    // a finger lifted outside the board must not count as still touching it
+    window.addEventListener('pointerup', e => activePointers.delete(e.pointerId), true);
+    window.addEventListener('pointercancel', e => activePointers.delete(e.pointerId), true);
     board.addEventListener('contextmenu', e => e.preventDefault());
   }
 
@@ -775,14 +778,82 @@
     return rk * 8 + f;
   }
 
+  // Taps act when the finger lifts, and any gesture that uses two fingers is left to the
+  // browser, so pinching to zoom in or out never selects, moves or places a piece.
+  const activePointers = new Set();
+
+  function abortGesture() {
+    const d = app.drag;
+    app.drag = null;
+    if (!d) return;
+    if (d.el) d.el.classList.remove('dragging');
+    app.sel = d.prevSel;
+    renderPieces();
+    renderHighlights();
+  }
+
   function onDown(e) {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+    activePointers.add(e.pointerId);
+    if (activePointers.size > 1) { abortGesture(); return; } // second finger: it's a zoom
     Sound.unlock();
+    const sq = squareAt(e.clientX, e.clientY);
+    if (sq < 0) return;
+    const s = app.snap, me = actor();
+    let el = null, canDrag = false;
+    if (s && me && !s.sub && !app.sending) {
+      const p = s.state.board[sq];
+      if (p && p.o === me && targetsOf(sq).length) {
+        canDrag = true;
+        el = Array.from(app.pieceEls.values()).find(x => Number(x.dataset.sq) === sq) || null;
+      }
+    }
+    app.drag = { sq, x: e.clientX, y: e.clientY, moved: false, el, canDrag, pid: e.pointerId, prevSel: app.sel };
+    if (canDrag && e.pointerType === 'mouse') e.preventDefault(); // no text selection while dragging
+  }
+
+  function onMove(e) {
+    const d = app.drag;
+    if (!d || e.pointerId !== d.pid || !d.canDrag) return;
+    if (!d.moved) {
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return;
+      d.moved = true;
+      app.sel = d.sq;
+      try { $('#board').setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      renderHighlights();
+    }
+    if (!d.el) return;
+    const r = $('#board').getBoundingClientRect();
+    const sz = r.width / 8;
+    d.el.classList.add('dragging');
+    d.el.style.transform = 'translate(' + (e.clientX - r.left - sz / 2) + 'px,' + (e.clientY - r.top - sz / 2) + 'px)';
+  }
+
+  function onUp(e) {
+    activePointers.delete(e.pointerId);
+    const d = app.drag;
+    if (!d || e.pointerId !== d.pid) return;
+    app.drag = null;
+    if (d.el) d.el.classList.remove('dragging');
+    if (d.moved) {
+      const sq = squareAt(e.clientX, e.clientY);
+      if (sq >= 0 && sq !== d.sq && actor() && tryMove(d.sq, sq)) { renderPieces(); renderHighlights(); return; }
+      renderPieces();
+      renderHighlights();
+      return;
+    }
+    tapSquare(d.sq);
+  }
+
+  function onCancel(e) {
+    activePointers.delete(e.pointerId);
+    abortGesture();
+  }
+
+  function tapSquare(sq) {
     const s = app.snap;
     const me = actor();
     if (!s || !me || app.sending) return;
-    const sq = squareAt(e.clientX, e.clientY);
-    if (sq < 0) return;
     if (s.sub) {
       if (s.sub.color === me && placeSquares().indexOf(sq) >= 0) sendPlace(sq);
       else toast('Place your recruit on a glowing square.');
@@ -795,51 +866,12 @@
     }
     const p = s.state.board[sq];
     if (p && p.o === me && targetsOf(sq).length) {
-      const wasSel = app.sel === sq;
-      app.sel = sq;
-      const el = Array.from(app.pieceEls.values()).find(x => Number(x.dataset.sq) === sq) || null;
-      app.drag = { sq, x: e.clientX, y: e.clientY, moved: false, wasSel, el, pid: e.pointerId };
-      try { $('#board').setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-      e.preventDefault();
+      app.sel = app.sel === sq ? null : sq; // tap again to deselect
     } else {
       if (p && p.o === me && p.t === 'C') toast('The commander never moves — it gives orders.');
       app.sel = null;
     }
     renderHighlights();
-  }
-
-  function onMove(e) {
-    const d = app.drag;
-    if (!d || e.pointerId !== d.pid) return;
-    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
-    d.moved = true;
-    if (!d.el) return;
-    const r = $('#board').getBoundingClientRect();
-    const sz = r.width / 8;
-    d.el.classList.add('dragging');
-    d.el.style.transform = 'translate(' + (e.clientX - r.left - sz / 2) + 'px,' + (e.clientY - r.top - sz / 2) + 'px)';
-  }
-
-  function onUp(e) {
-    const d = app.drag;
-    if (!d || e.pointerId !== d.pid) return;
-    app.drag = null;
-    if (d.el) d.el.classList.remove('dragging');
-    if (d.moved) {
-      const sq = squareAt(e.clientX, e.clientY);
-      if (sq >= 0 && sq !== d.sq && actor() && tryMove(d.sq, sq)) { renderPieces(); renderHighlights(); return; }
-      renderPieces();
-    } else if (d.wasSel) {
-      app.sel = null;
-    }
-    renderHighlights();
-  }
-
-  function onCancel() {
-    const d = app.drag;
-    app.drag = null;
-    if (d && d.el) d.el.classList.remove('dragging');
-    renderPieces();
   }
 
   // ---- promotion ----
