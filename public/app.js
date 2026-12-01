@@ -23,7 +23,11 @@
     ['C', 'n', 'Commander', 'Never moves. Every 5 turns it sends your rooks and bananas forward.'],
     ['D', 'b', 'Dragon', 'Flies anywhere and recruits anywhere — 5 times. Never gives check.'],
     ['A', 'b', 'Banana', 'Moves like a rook. Recruit one and roll a 6 for three.'],
+    ['T', 'n', 'Jolly Tree', 'Moves like a king. Every 5 turns it turns your best pawn into a queen.', 'xmas'],
+    ['S', 'w', 'Snowy', 'Moves like a queen. Three heads: takes three hits to capture.', 'xmas'],
+    ['Z', 'b', 'Snake', 'Only moves into corners, and eats whatever is there.', 'xmas'],
   ];
+  const EDITION_LABEL = { xmas: 'Christmas Edition · v2', classic: 'Classic · v1' };
 
   const app = {
     mode: null,          // 'ai' | 'local' | 'online'
@@ -33,6 +37,7 @@
     human: 'w',
     aiColor: 'b',
     level: store.get('level', 2),
+    variant: E.DEFAULT_VARIANT, // edition shown; Christmas unless the player picks Classic
     seat: null,          // online seat colour, null = spectator
     online: null,        // { room, token, es, offset, info, connected }
     flip: false,
@@ -92,12 +97,15 @@
       win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.3, 'triangle', 0.08, i * 0.12)); },
       lose() { [392, 330, 262].forEach((f, i) => tone(f, 0.34, 'triangle', 0.08, i * 0.16)); },
       tick() { tone(1200, 0.035, 'square', 0.018); },
+      jingle() { [1319, 1319, 1319, 1568, 1047].forEach((f, i) => tone(f, 0.16, 'triangle', 0.05, i * 0.11)); },
     };
   })();
 
   // ======================================================================
   // Small helpers
   // ======================================================================
+  function showToast(msg, ms) { toast(msg, ms); }
+
   function toast(msg, ms) {
     const el = $('#toast');
     el.textContent = msg;
@@ -184,8 +192,11 @@
   // ======================================================================
   // Menu
   // ======================================================================
+  /** Piece art for the current edition (Santa hats in the Christmas edition). */
+  const art = (t, o, p) => PC.svg(t, o, { hat: app.variant === 'xmas', h: p && p.h });
+
   function unitHTML(t, o, name, desc) {
-    return '<div class="unit"><div class="art">' + PC.svg(t, o) + '</div><div><b>' + name + '</b><small>' + desc + '</small></div></div>';
+    return '<div class="unit"><div class="art">' + art(t, o) + '</div><div><b>' + name + '</b><small>' + desc + '</small></div></div>';
   }
 
   function buildMenu() {
@@ -205,8 +216,44 @@
     setupSeg('#ai-color', 'aiColor', 'w');
     setupSeg('#online-color', 'onlineColor', 'r');
     $('#player-name').value = store.get('name', '');
-    $('#roster').innerHTML = ROSTER.map(r => unitHTML(r[0], r[1], r[2], r[3])).join('');
-    $('#rules-roster').innerHTML = ROSTER.map(r => unitHTML(r[0], r[1], r[2], r[3])).join('');
+    buildSnow();
+    applyVariant(app.variant);
+  }
+
+  function renderRoster() {
+    const list = ROSTER.filter(r => !r[4] || r[4] === app.variant);
+    const html = list.map(r => unitHTML(r[0], r[1], r[2], r[3])).join('');
+    $('#roster').innerHTML = html;
+    $('#rules-roster').innerHTML = html;
+  }
+
+  /** Switch edition: theme, Santa hats, roster and rules. */
+  function applyVariant(v) {
+    app.variant = E.VARIANTS[v] ? v : E.DEFAULT_VARIANT;
+    const xmas = app.variant === 'xmas';
+    document.body.classList.toggle('xmas', xmas);
+    $('#edition').value = app.variant;
+    $('#edition-tag').textContent = EDITION_LABEL[app.variant];
+    $('#rules-xmas').hidden = !xmas;
+    document.title = xmas ? 'Spaner · Christmas Edition' : 'Spaner';
+    renderRoster();
+    if (app.snap) render();
+  }
+
+  function buildSnow() {
+    const snow = $('#snow');
+    const lights = $('#lights');
+    const colors = ['#ff4d4d', '#ffd54a', '#4dd27a', '#4da6ff', '#ff8ad8'];
+    lights.innerHTML = Array.from({ length: 16 }, (_, i) =>
+      '<i style="--c:' + colors[i % colors.length] + ';--d:' + (i * 0.23).toFixed(2) + 's"></i>').join('');
+    let html = '';
+    for (let i = 0; i < 46; i++) {
+      const size = 2 + Math.random() * 4;
+      html += '<i style="left:' + (Math.random() * 100).toFixed(1) + '%;width:' + size.toFixed(1) + 'px;height:' + size.toFixed(1) +
+        'px;opacity:' + (0.35 + Math.random() * 0.55).toFixed(2) + ';animation-duration:' + (9 + Math.random() * 14).toFixed(1) +
+        's;animation-delay:-' + (Math.random() * 20).toFixed(1) + 's;--dx:' + Math.round(Math.random() * 80 - 40) + 'px"></i>';
+    }
+    snow.innerHTML = html;
   }
 
   function syncLevels() {
@@ -272,7 +319,7 @@
     app.aiColor = E.opp(human);
     app.flip = mode === 'ai' && human === 'b';
     layoutSquares();
-    app.match = new E.Match();
+    app.match = new E.Match({ variant: app.variant });
     app.match.start(Date.now(), 3000);
     history.replaceState(null, '', location.pathname);
     showScreen('game');
@@ -335,7 +382,7 @@
     const btn = $('#create-room');
     btn.disabled = true;
     try {
-      const j = await api('api/rooms', { name, color: pref === 'r' ? null : pref });
+      const j = await api('api/rooms', { name, color: pref === 'r' ? null : pref, variant: app.variant });
       store.set('seat.' + j.room, j.token);
       enterRoom(j.room, j.token);
     } catch (e) {
@@ -613,10 +660,10 @@
     }
   }
 
-  function pieceKey(p) { return p.t + p.o + (p.d || 0) + (p.c || 0); }
+  function pieceKey(p) { return app.variant + p.t + p.o + (p.d || 0) + (p.c || 0) + (p.h || 0); }
 
   function pieceInner(p) {
-    let h = PC.svg(p.t, p.o);
+    let h = art(p.t, p.o, p);
     if (p.t === 'D') {
       const left = E.DRAGON_LIMIT - (p.d || 0);
       h += '<span class="dpips" title="' + left + ' recruits left">' +
@@ -625,6 +672,10 @@
     if (p.t === 'C' && p.o !== 'n') {
       const n = E.ORDER_EVERY - (p.c || 0);
       h += '<span class="badge' + (n === 1 ? ' hot' : '') + '" title="Orders an advance in ' + n + ' turn' + (n === 1 ? '' : 's') + '">' + n + '</span>';
+    }
+    if (p.t === 'T' && p.o !== 'n') {
+      const n = E.TREE_EVERY - (p.c || 0);
+      h += '<span class="badge tree' + (n === 1 ? ' hot' : '') + '" title="Turns a pawn into a queen in ' + n + ' turn' + (n === 1 ? '' : 's') + '">' + n + '</span>';
     }
     return h;
   }
@@ -796,7 +847,7 @@
     const c = actor();
     if (!c) return;
     const el = $('#promo');
-    el.innerHTML = promos.map(t => '<button type="button" data-t="' + t + '" aria-label="Promote to ' + NAMES[t] + '" title="' + NAMES[t] + '">' + PC.svg(t, c) + '</button>').join('');
+    el.innerHTML = promos.map(t => '<button type="button" data-t="' + t + '" aria-label="Promote to ' + NAMES[t] + '" title="' + NAMES[t] + '">' + art(t, c) + '</button>').join('');
     el.hidden = false;
     const r = app.sqEls[to].getBoundingClientRect();
     const w = el.offsetWidth, h = el.offsetHeight;
@@ -835,6 +886,7 @@
     }
     app.snap = s;
     if (!s) return;
+    if (s.variant && s.variant !== app.variant) applyVariant(s.variant);
     if (app.sel !== null && !targetsOf(app.sel).length) app.sel = null;
     if (app.promo && (!actor() || s.sub)) closePromo();
     effects(s, prev);
@@ -848,10 +900,26 @@
       const fresh = app.fxKey !== '' || (prev && prev.startAt === s.startAt);
       app.fxKey = key;
       if (fresh) {
+        const notes = []; // everything one move caused, shown as one toast
+        const toast = m => notes.push(m);
         if (fx.spawn != null) { flash(fx.spawn, 'spawn'); Sound.spawn(); }
         if (fx.place != null) { flash(fx.place, 'place'); Sound.place(); }
         if (fx.move) {
           if (fx.cap) Sound.capture(); else Sound.move();
+          if (fx.hit != null) {
+            flash(fx.hit, 'order');
+            const sn = s.sub ? s.sub.board[fx.hit] : s.state.board[fx.hit];
+            const left = sn && sn.h ? sn.h : 1;
+            toast('☃ Snowy loses a head — ' + left + (left === 1 ? ' head left!' : ' heads left.'));
+          }
+          if (fx.eaten) toast('🐍 The snake swallows a piece in the corner!');
+          if (fx.tree && fx.tree.length) {
+            setTimeout(() => Sound.jingle(), 150);
+            for (const q of fx.tree) flash(q, 'spawn');
+            toast('🎄 The Jolly Tree turns ' + (fx.tree.length > 1 ? fx.tree.length + ' pawns' : 'a pawn') + ' into a queen!');
+          } else if (fx.tree) {
+            toast('🎄 The Jolly Tree has no pawn to crown this time.');
+          }
           if (fx.order && fx.order.length) {
             setTimeout(() => Sound.order(), 180);
             for (const o of fx.order) flash(o[1], 'order');
@@ -859,9 +927,10 @@
           }
           if (fx.rolls && fx.rolls.length) {
             const six = fx.rolls.indexOf(6) >= 0;
-            toast(six ? '🎲 Rolled a 6 — the banana becomes three!' : '🎲 Banana roll: ' + fx.rolls.join(', ') + ' — no copies.', 2600);
+            toast(six ? '🎲 Rolled a 6 — the banana becomes three!' : '🎲 Banana roll: ' + fx.rolls.join(', ') + ' — no copies.');
           }
         }
+        if (notes.length) window.setTimeout(() => showToast(notes.join('  ·  '), 2600 + 1400 * (notes.length - 1)), 0);
       }
     }
     // check sound
@@ -905,7 +974,7 @@
       const info = playerInfo(c);
       const dot = info.online == null ? '' : '<span class="dot' + (info.online ? ' on' : '') + '" title="' + (info.online ? 'Online' : 'Offline') + '"></span>';
       el.innerHTML =
-        '<div class="chip">' + PC.svg('K', c) + '</div>' +
+        '<div class="chip">' + art('K', c) + '</div>' +
         '<div class="who"><b>' + esc(info.name) + '</b><small>' + dot + esc(info.tag) + '</small></div>' +
         (side === c ? '<span class="turn-flag">' + (s.sub ? 'Placing' : 'To move') + '</span>' : '') +
         '<div class="army"><b>' + counts[c] + '</b><small>Army</small></div>';
@@ -993,7 +1062,7 @@
     if (!s.sub || !s.sub.recruits.length || s.phase !== 'play') { el.hidden = true; return; }
     el.hidden = false;
     el.innerHTML = '<span class="tray-label">' + (s.sub.recruits.length > 1 ? 'Recruits to place' : 'Recruit to place') + '</span>' +
-      s.sub.recruits.map((p, i) => '<span class="slot' + (i === 0 ? ' now' : '') + '" title="' + NAMES[p.t] + '">' + PC.svg(p.t, p.o) + '</span>').join('');
+      s.sub.recruits.map((p, i) => '<span class="slot' + (i === 0 ? ' now' : '') + '" title="' + NAMES[p.t] + '">' + art(p.t, p.o, p) + '</span>').join('');
   }
 
   function logLine(e) {
@@ -1005,10 +1074,13 @@
       case 'move': {
         let t = who(e.c) + ': ' + NAMES[e.t] + ' ' + sq(e.from) + '→' + sq(e.to);
         if (e.cap) t += ', recruits ' + (e.capo === 'n' ? 'a neutral ' : 'an enemy ') + NAMES[e.cap];
+        if (e.hit) t = who(e.c) + ': ' + NAMES[e.t] + ' on ' + sq(e.from) + ' knocks a head off Snowy on ' + sq(e.to) + ' (' + e.heads + ' left)';
+        if (e.eat) t += ', the snake eats ' + (e.capo === 'n' ? 'a neutral ' : 'an enemy ') + NAMES[e.eat];
         if (e.promo) t += ', promotes to ' + NAMES[e.promo];
         return t + '.';
       }
       case 'place': return who(e.c) + ' place' + (who(e.c) === 'You' ? '' : 's') + ' the ' + NAMES[e.t] + ' on ' + sq(e.sq) + '.';
+      case 'tree': return COLOR[e.c] + '’s Jolly Tree ' + (e.n ? 'turns ' + (e.n > 1 ? e.n + ' pawns' : 'a pawn') + ' into a queen!' : 'finds no pawn to crown.');
       case 'order': return COLOR[e.c] + '’s commander orders an advance — ' + e.n + ' moved' + (e.rec ? ', ' + e.rec + ' recruited' : '') + '.';
       case 'roll': return COLOR[e.c] + ' rolls a ' + e.die + (e.die === 6 ? ' — three bananas!' : '.');
       case 'lost': return 'No room on the board — the ' + NAMES[e.t] + ' leaves the game.';
@@ -1058,7 +1130,7 @@
     const t = resultText(s);
     $('#result-title').textContent = t.title;
     $('#result-reason').textContent = t.reason;
-    $('#result-crest').innerHTML = PC.svg('K', s.result.winner || 'n');
+    $('#result-crest').innerHTML = art('K', s.result.winner || 'n');
     const c = s.result.counts;
     $('#result-score').innerHTML =
       '<div><b>' + c.w + '</b><small>White</small></div><div><b>' + c.b + '</b><small>Black</small></div>';
@@ -1162,6 +1234,7 @@
   // ======================================================================
   function bind() {
     $('#start-ai').addEventListener('click', startAI);
+    $('#edition').addEventListener('change', e => applyVariant(e.target.value));
     $('#start-local').addEventListener('click', startLocal);
     $('#create-room').addEventListener('click', createRoom);
     $('#join-form').addEventListener('submit', e => { e.preventDefault(); joinRoom($('#join-code').value); });

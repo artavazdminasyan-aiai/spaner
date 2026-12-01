@@ -21,6 +21,18 @@ Run the rules and AI tests with:
 npm test
 ```
 
+## Editions
+
+The menu has an **Edition** dropdown. **Christmas Edition (v2)** is the default; **Classic (v1)** is the original game. An online table keeps the edition its creator picked, and anyone who joins sees that edition.
+
+The Christmas Edition has a festive board and Santa hats on every piece, and adds three pieces that can appear:
+
+| Piece | Moves | Special |
+|---|---|---|
+| **Jolly Tree** | Like a king (it can give check and can be recruited) | After every 5 turns you complete while owning it, your most advanced pawn becomes a queen (ties go a→h). The badge counts down. |
+| **Snowy** | Like a queen | Has 3 heads. A capture only knocks off a head and the attacker stays put. The capture that takes the last head recruits Snowy, rebuilt with all 3 heads. |
+| **Snake** | Only into the four corners, from anywhere | Eats whatever is in the corner: eaten pieces leave the game instead of joining you. A king in a corner is in check from an enemy snake. |
+
 ## Game modes
 
 | Mode | How it works |

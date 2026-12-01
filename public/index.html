@@ -13,13 +13,21 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="snow" aria-hidden="true"></div>
 
 <!-- ============================== MENU ============================== -->
 <main id="menu" class="screen" hidden>
   <header class="brand">
     <div class="brand-orn" aria-hidden="true"><span></span>◆<span></span></div>
     <h1>Spaner</h1>
+    <p class="brand-xmas">❄ Christmas Edition ❄</p>
     <p class="tagline">Recruit your army.</p>
+    <label class="edition">Edition
+      <select id="edition" aria-label="Game edition">
+        <option value="xmas">Christmas Edition · v2</option>
+        <option value="classic">Classic · v1</option>
+      </select>
+    </label>
   </header>
 
   <section class="modes">
@@ -84,6 +92,7 @@
     <section class="board-col">
       <div class="pbar" id="pbar-top"></div>
       <div class="frame">
+        <div class="lights" id="lights" aria-hidden="true"></div>
         <div class="board" id="board">
           <div class="squares"></div>
           <div class="pieces"></div>
@@ -94,6 +103,7 @@
     </section>
 
     <aside class="panel card">
+      <div class="edition-tag" id="edition-tag"></div>
       <div class="clock" aria-label="Clocks">
         <div class="lcd">
           <div class="lcd-label">Game</div>
@@ -189,6 +199,16 @@
   <h3>The pieces</h3>
   <div class="rules-roster" id="rules-roster"></div>
   <p class="note">No castling, no two-square pawn move, no en passant. Only knights and dragons jump.</p>
+
+  <section id="rules-xmas">
+    <h3>Christmas Edition (v2)</h3>
+    <ul>
+      <li>Three more pieces can appear, and every piece wears a Santa hat.</li>
+      <li><b>Jolly Tree</b> moves like a king (it can give check and can be recruited). After every five turns you complete while owning it, your most advanced pawn turns into a queen (ties go a→h). Its badge counts down the turns.</li>
+      <li><b>Snowy</b> the snowman moves like a queen and has three heads. Capturing Snowy only knocks off a head — the attacker stays where it was. The capture that takes the last head recruits Snowy, rebuilt with all three heads.</li>
+      <li><b>Snake</b> can only move into the four corners, from anywhere. It eats whatever is in a corner — eaten pieces leave the game instead of joining you — and it can't eat anywhere else. A king in a corner is in check from an enemy snake.</li>
+    </ul>
+  </section>
 
   <h3>Commander orders</h3>
   <ul>

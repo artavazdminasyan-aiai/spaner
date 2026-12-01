@@ -1,6 +1,10 @@
 /* Spaner — rules engine.
  * Shared by the browser UI, the AI Web Worker and the Node server (UMD).
  * Board squares are 0..63: a1 = 0, h1 = 7, a8 = 56, h8 = 63.
+ *
+ * Editions:
+ *   classic (v1)  — the original nine pieces.
+ *   xmas    (v2)  — adds the Jolly Tree (T), Snowy (S) and the Snake (Z).
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -15,12 +19,22 @@
   const RATE_MS = [10 * 1000, 30 * 1000, 60 * 1000];
   const DRAGON_LIMIT = 5;
   const ORDER_EVERY = 5;
+  const TREE_EVERY = 5;
+  const SNOWY_LIVES = 3;
   const SPAWN_TYPES = ['Q', 'R', 'B', 'N', 'P', 'C', 'D', 'A'];
+  const VARIANTS = {
+    xmas: { id: 'xmas', name: 'Christmas Edition', version: 2, spawn: SPAWN_TYPES.concat(['T', 'S', 'Z']) },
+    classic: { id: 'classic', name: 'Classic', version: 1, spawn: SPAWN_TYPES },
+  };
+  const DEFAULT_VARIANT = 'xmas';
   const PROMOS = ['Q', 'R', 'B', 'N'];
   const NAMES = {
     K: 'King', Q: 'Queen', R: 'Rook', B: 'Bishop', N: 'Knight', P: 'Pawn',
-    C: 'Commander', D: 'Dragon', A: 'Banana',
+    C: 'Commander', D: 'Dragon', A: 'Banana', T: 'Jolly Tree', S: 'Snowy', Z: 'Snake',
   };
+  const CORNERS = [0, 7, 56, 63];
+  const IS_CORNER = new Array(64).fill(false);
+  CORNERS.forEach(s => { IS_CORNER[s] = true; });
 
   const opp = c => (c === W ? B : W);
   const fileOf = s => s & 7;
@@ -29,9 +43,11 @@
   const inHalf = (s, c) => (c === W ? s < 32 : s >= 32);
   const fwd = c => (c === W ? 8 : -8);
   const lastRank = c => (c === W ? 7 : 0);
-  const isOrth = t => t === 'Q' || t === 'R' || t === 'A';
-  const isDiag = t => t === 'Q' || t === 'B';
+  const isOrth = t => t === 'Q' || t === 'R' || t === 'A' || t === 'S';
+  const isDiag = t => t === 'Q' || t === 'B' || t === 'S';
   const canTake = (q, c) => q.o !== c && q.t !== 'K';
+  /** Capturing Snowy only knocks off a head until the last one. */
+  const isHit = q => !!q && q.t === 'S' && (q.h || SNOWY_LIVES) > 1;
 
   // ---- precomputed geometry -------------------------------------------------
   const KNIGHT = [], KING = [], RAYS = [];
@@ -57,8 +73,9 @@
   // ---- pieces & state -------------------------------------------------------
   function makePiece(t, o, id) {
     const p = { t, o, id };
-    if (t === 'D') p.d = 0; // recruits used (lifetime, survives side changes)
-    if (t === 'C') p.c = 0; // completed owner turns since recruited
+    if (t === 'D') p.d = 0;              // recruits used (lifetime, survives side changes)
+    if (t === 'C' || t === 'T') p.c = 0; // completed owner turns since recruited
+    if (t === 'S') p.h = SNOWY_LIVES;    // heads left
     return p;
   }
 
@@ -78,21 +95,23 @@
       if (to < 0 || to > 63) return;
       const promo = rankOf(to) === lastRank(c);
       const add = (dst, cap) => {
-        if (promo) for (let i = 0; i < promos.length; i++) out.push({ from: s, to: dst, cap, promo: promos[i] });
-        else out.push({ from: s, to: dst, cap });
+        // knocking a head off Snowy leaves the pawn where it is: no promotion
+        if (promo && !(cap && isHit(board[dst]))) {
+          for (let i = 0; i < promos.length; i++) out.push({ from: s, to: dst, cap, promo: promos[i] });
+        } else out.push({ from: s, to: dst, cap });
       };
       if (!board[to] && (!capOnly || promo)) add(to, false);
       const f = s & 7;
       if (f > 0) { const q = board[to - 1]; if (q && canTake(q, c)) add(to - 1, true); }
       if (f < 7) { const q = board[to + 1]; if (q && canTake(q, c)) add(to + 1, true); }
-    } else if (t === 'N' || t === 'K') {
+    } else if (t === 'N' || t === 'K' || t === 'T') {
       const list = t === 'N' ? KNIGHT[s] : KING[s];
       for (let i = 0; i < list.length; i++) {
         const to = list[i], q = board[to];
         if (!q) { if (!capOnly) out.push({ from: s, to, cap: false }); }
         else if (canTake(q, c)) out.push({ from: s, to, cap: true });
       }
-    } else if (t === 'Q' || t === 'R' || t === 'B' || t === 'A') {
+    } else if (t === 'Q' || t === 'R' || t === 'B' || t === 'A' || t === 'S') {
       const d0 = t === 'B' ? 4 : 0;
       const d1 = t === 'R' || t === 'A' ? 4 : 8;
       const rays = RAYS[s];
@@ -112,6 +131,15 @@
         const q = board[to];
         if (!q) { if (!capOnly && !noFly) out.push({ from: s, to, cap: false }); }
         else if (left > 0 && canTake(q, c)) out.push({ from: s, to, cap: true });
+      }
+    } else if (t === 'Z') {
+      // the snake only ever goes into corners, and eats whatever is there
+      for (let i = 0; i < 4; i++) {
+        const to = CORNERS[i];
+        if (to === s) continue;
+        const q = board[to];
+        if (!q) { if (!capOnly) out.push({ from: s, to, cap: false }); }
+        else if (canTake(q, c)) out.push({ from: s, to, cap: true });
       }
     }
     // Commander ('C') never moves.
@@ -149,7 +177,10 @@
     const kn = KNIGHT[s];
     for (let i = 0; i < kn.length; i++) { const q = board[kn[i]]; if (q && q.o === by && q.t === 'N') return true; }
     const kg = KING[s];
-    for (let i = 0; i < kg.length; i++) { const q = board[kg[i]]; if (q && q.o === by && q.t === 'K') return true; }
+    for (let i = 0; i < kg.length; i++) {
+      const q = board[kg[i]];
+      if (q && q.o === by && (q.t === 'K' || q.t === 'T')) return true;
+    }
     const rays = RAYS[s];
     for (let d = 0; d < 8; d++) {
       const ray = rays[d];
@@ -158,6 +189,13 @@
         if (!q) continue;
         if (q.o === by && (d < 4 ? isOrth(q.t) : isDiag(q.t))) return true;
         break;
+      }
+    }
+    if (IS_CORNER[s]) {
+      for (let i = 0; i < 64; i++) {
+        if (i === s) continue;
+        const q = board[i];
+        if (q && q.o === by && q.t === 'Z') return true;
       }
     }
     return false;
@@ -183,7 +221,10 @@
       if (f < 7) { const q = board[pr + 1]; if (q && q.o === by && q.t === 'P') res.push({ sq: pr + 1, between: [] }); }
     }
     for (const s of KNIGHT[k]) { const q = board[s]; if (q && q.o === by && q.t === 'N') res.push({ sq: s, between: [] }); }
-    for (const s of KING[k]) { const q = board[s]; if (q && q.o === by && q.t === 'K') res.push({ sq: s, between: [] }); }
+    for (const s of KING[k]) {
+      const q = board[s];
+      if (q && q.o === by && (q.t === 'K' || q.t === 'T')) res.push({ sq: s, between: [] });
+    }
     for (let d = 0; d < 8; d++) {
       const ray = RAYS[k][d];
       for (let i = 0; i < ray.length; i++) {
@@ -191,6 +232,12 @@
         if (!q) continue;
         if (q.o === by && (d < 4 ? isOrth(q.t) : isDiag(q.t))) res.push({ sq: ray[i], between: ray.slice(0, i) });
         break;
+      }
+    }
+    if (IS_CORNER[k]) {
+      for (let s = 0; s < 64; s++) {
+        const q = board[s];
+        if (s !== k && q && q.o === by && q.t === 'Z') res.push({ sq: s, between: [] });
       }
     }
     return res;
@@ -260,7 +307,8 @@
   // ---- playing a move -------------------------------------------------------
   function recruitInto(q, c, recruits, nextId, roll, fx) {
     const r = Object.assign({}, q, { o: c });
-    if (r.t === 'C') r.c = 0; // a commander that changes sides starts counting again
+    if (r.t === 'C' || r.t === 'T') r.c = 0; // counting starts again for the new owner
+    if (r.t === 'S') r.h = SNOWY_LIVES;      // a recruited snowman is rebuilt with all its heads
     recruits.push(r);
     if (r.t === 'A' && roll) {
       const die = roll();
@@ -291,17 +339,31 @@
       if (!q) {
         board[t] = piece; board[s] = null; moves.push([s, t, 0]);
       } else if (q.o !== c && q.t !== 'K') {
-        nextId = recruitInto(q, c, recruits, nextId, roll, fx);
-        board[t] = piece; board[s] = null; moves.push([s, t, 1]);
+        if (isHit(q)) {
+          board[t] = Object.assign({}, q, { h: (q.h || SNOWY_LIVES) - 1 }); // Snowy loses a head; the piece stays
+        } else {
+          nextId = recruitInto(q, c, recruits, nextId, roll, fx);
+          board[t] = piece; board[s] = null; moves.push([s, t, 1]);
+        }
       }
     }
     fx.order = moves;
     return nextId;
   }
 
+  /** Each due Jolly Tree turns one of c's pawns into a queen: the most advanced first, then a→h. */
+  function treeMagic(board, c, n) {
+    const pawns = [];
+    for (let s = 0; s < 64; s++) { const q = board[s]; if (q && q.o === c && q.t === 'P') pawns.push(s); }
+    pawns.sort((a, b) => (c === W ? rankOf(b) - rankOf(a) : rankOf(a) - rankOf(b)) || fileOf(a) - fileOf(b));
+    const done = pawns.slice(0, n);
+    for (const s of done) board[s] = { t: 'Q', o: c, id: board[s].id };
+    return done;
+  }
+
   /**
-   * Plays the move part of a turn: the move itself, commander counting and any order.
-   * Recruits are returned unplaced. `roll` is a d6 function (null = no banana copies).
+   * Plays the move part of a turn: the move itself, commander and tree counting, orders and
+   * tree magic. Recruits are returned unplaced. `roll` is a d6 function (null = no banana copies).
    * Returns null when the move is illegal (e.g. king stepping onto an attacked square).
    */
   function playMove(state, mv, roll) {
@@ -311,28 +373,45 @@
     if (!p || p.o !== c) return null;
     const target = board[mv.to];
     const recruits = [];
-    const fx = { rolls: [], order: null };
+    const fx = { rolls: [], order: null, hit: null, eaten: null, tree: null };
     let nextId = state.nextId;
     let mover = p;
+    let stays = false;
     if (target) {
       if (!canTake(target, c)) return null;
       if (p.t === 'D') mover = Object.assign({}, p, { d: (p.d || 0) + 1 });
-      nextId = recruitInto(target, c, recruits, nextId, roll, fx);
+      if (isHit(target)) {
+        // Snowy loses a head; the attacker stays put (a dragon still spends its recruit)
+        board[mv.to] = Object.assign({}, target, { h: (target.h || SNOWY_LIVES) - 1 });
+        board[mv.from] = mover;
+        stays = true;
+        fx.hit = mv.to;
+      } else if (p.t === 'Z') {
+        fx.eaten = target; // swallowed by the snake: gone from the game
+      } else {
+        nextId = recruitInto(target, c, recruits, nextId, roll, fx);
+      }
     }
-    if (mv.promo) mover = { t: mv.promo, o: c, id: p.id };
-    board[mv.from] = null;
-    board[mv.to] = mover;
-    if (p.t === 'K' && attacked(board, mv.to, o)) return null;
+    if (!stays) {
+      if (mv.promo) mover = { t: mv.promo, o: c, id: p.id };
+      board[mv.from] = null;
+      board[mv.to] = mover;
+      if (p.t === 'K' && attacked(board, mv.to, o)) return null;
+    }
     let due = false;
+    const trees = [];
     for (let s = 0; s < 64; s++) {
       const q = board[s];
-      if (q && q.t === 'C' && q.o === c) {
+      if (q && q.o === c && (q.t === 'C' || q.t === 'T')) {
         let n = (q.c || 0) + 1;
-        if (n >= ORDER_EVERY) { n = 0; due = true; }
-        board[s] = { t: 'C', o: c, id: q.id, c: n };
+        const fire = n >= (q.t === 'C' ? ORDER_EVERY : TREE_EVERY);
+        if (fire) n = 0;
+        board[s] = Object.assign({}, q, { c: n });
+        if (fire) { if (q.t === 'C') due = true; else trees.push(s); }
       }
     }
     if (due) nextId = runOrder(board, c, recruits, nextId, roll, fx);
+    if (trees.length) fx.tree = treeMagic(board, c, trees.length);
     return { board, recruits, nextId, fx };
   }
 
@@ -377,6 +456,7 @@
     constructor(opt) {
       opt = opt || {};
       this.rng = opt.rng || Math.random;
+      this.variant = VARIANTS[opt.variant] ? opt.variant : DEFAULT_VARIANT;
       this.state = initialState();
       this.phase = 'ready';
       this.sub = null; // in-progress turn: {color, board, recruits, nextId}
@@ -443,8 +523,9 @@
       const empty = [];
       for (let s = 0; s < 64; s++) if (!a[s] && (!b || !b[s])) empty.push(s);
       if (!empty.length) { this.addLog({ k: 'skip', at }); this.touch(); return; }
+      const types = VARIANTS[this.variant].spawn;
       const sq = empty[Math.floor(this.rng() * empty.length)];
-      const t = SPAWN_TYPES[Math.floor(this.rng() * SPAWN_TYPES.length)];
+      const t = types[Math.floor(this.rng() * types.length)];
       const piece = makePiece(t, N, this.spawnSeq++);
       const na = a.slice(); na[sq] = piece;
       this.state = Object.assign({}, this.state, { board: na });
@@ -464,12 +545,21 @@
       if (!m) return { ok: false, error: 'Illegal move.' };
       const p = this.state.board[m.from], cap = this.state.board[m.to];
       const res = playMove(this.state, m, () => 1 + Math.floor(this.rng() * 6));
+      const fx = res.fx;
       this.sub = { color, board: res.board, recruits: res.recruits, nextId: res.nextId };
       this.last = { from: m.from, to: m.to, color };
-      this.setFx({ move: [m.from, m.to], cap: !!cap, order: res.fx.order, rolls: res.fx.rolls, color });
-      this.addLog({ k: 'move', c: color, t: p.t, from: m.from, to: m.to, cap: cap ? cap.t : null, capo: cap ? cap.o : null, promo: m.promo || null });
-      if (res.fx.order) this.addLog({ k: 'order', c: color, n: res.fx.order.length, rec: res.fx.order.filter(x => x[2]).length });
-      for (const d of res.fx.rolls) this.addLog({ k: 'roll', c: color, die: d });
+      this.setFx({
+        move: [m.from, m.to], cap: !!cap, order: fx.order, rolls: fx.rolls, color,
+        hit: fx.hit, eaten: !!fx.eaten, tree: fx.tree,
+      });
+      const entry = { k: 'move', c: color, t: p.t, from: m.from, to: m.to, cap: null, capo: null, promo: m.promo || null };
+      if (fx.hit != null) { entry.hit = cap.t; entry.capo = cap.o; entry.heads = res.board[m.to].h; entry.promo = null; }
+      else if (fx.eaten) { entry.eat = cap.t; entry.capo = cap.o; }
+      else if (cap) { entry.cap = cap.t; entry.capo = cap.o; }
+      this.addLog(entry);
+      if (fx.order) this.addLog({ k: 'order', c: color, n: fx.order.length, rec: fx.order.filter(x => x[2]).length });
+      if (fx.tree) this.addLog({ k: 'tree', c: color, n: fx.tree.length });
+      for (const d of fx.rolls) this.addLog({ k: 'roll', c: color, die: d });
       this.settle(now);
       this.touch();
       return { ok: true };
@@ -541,6 +631,7 @@
     snapshot() {
       return {
         v: this.v,
+        variant: this.variant,
         phase: this.phase,
         state: this.state,
         sub: this.sub ? { color: this.sub.color, board: this.sub.board, recruits: this.sub.recruits.slice() } : null,
@@ -559,9 +650,9 @@
   }
 
   return {
-    W, B, N, GAME_MS, TURN_MS, FIRST_SPAWN_MS, RATE_MS, DRAGON_LIMIT, ORDER_EVERY,
-    SPAWN_TYPES, PROMOS, NAMES, KNIGHT, KING, RAYS,
-    opp, fileOf, rankOf, sqName, inHalf, fwd, lastRank,
+    W, B, N, GAME_MS, TURN_MS, FIRST_SPAWN_MS, RATE_MS, DRAGON_LIMIT, ORDER_EVERY, TREE_EVERY, SNOWY_LIVES,
+    SPAWN_TYPES, VARIANTS, DEFAULT_VARIANT, PROMOS, NAMES, CORNERS, IS_CORNER, KNIGHT, KING, RAYS,
+    opp, fileOf, rankOf, sqName, inHalf, fwd, lastRank, isHit,
     makePiece, initialState, genMoves, movesFrom, attacked, kingSq, inCheck, checkers,
     placeRegion, blockPlan, validPlacements, landPiece, playMove, turnIsSafe, legalMoves,
     countPieces, endTurn, Match,

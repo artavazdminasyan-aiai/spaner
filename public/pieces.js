@@ -1,4 +1,6 @@
-/* Spaner — piece artwork (inline SVG, 100×100). Owner colour comes from CSS classes. */
+/* Spaner — piece artwork (inline SVG, 100×100). Owner colour comes from CSS classes.
+ * svg(type, owner, {hat, h}) — `hat` adds Santa hats (Christmas edition), `h` = Snowy's heads.
+ */
 (function () {
   'use strict';
 
@@ -76,7 +78,90 @@
       '<path class="tip" d="M29.6 64 C29.8 67 31 69.5 33.2 70.2 L34.6 66 Z"/>' +
       '<path class="tip" d="M72.4 64 C72.2 67 71 69.5 68.8 70.2 L67.4 66 Z"/>' +
       '<path class="tip" d="M48.6 70 C49.2 73.5 51 75 52.6 75 L52.2 70.5 Z"/>',
+    // Jolly Tree
+    T:
+      '<rect class="trunk" x="45" y="67" width="10" height="14" rx="1.5"/>' +
+      '<path class="b" d="M50 38 L24 69 Q50 75.5 76 69 Z"/>' +
+      '<path class="b" d="M50 24 L29 52 Q50 57.5 71 52 Z"/>' +
+      '<path class="b" d="M50 10 L34 36 Q50 40.5 66 36 Z"/>' +
+      '<path class="ln" d="M35 46 Q50 53 64 44.5"/>' +
+      '<path class="ln" d="M31 62 Q50 71 69 60.5"/>' +
+      '<circle class="bauble" cx="43" cy="31" r="2.7"/>' +
+      '<circle class="gem" cx="57" cy="45.5" r="3"/>' +
+      '<circle class="bauble" cx="39" cy="57" r="3"/>' +
+      '<circle class="gem" cx="61" cy="64" r="3"/>' +
+      '<circle class="bauble alt" cx="50" cy="51.5" r="2.7"/>' +
+      '<circle class="bauble alt" cx="52" cy="25" r="2.4"/>',
+    TREE_STAR: '<path class="gem" d="M50 2.5 L52.4 7.4 L57.6 8 L53.7 11.5 L54.8 16.6 L50 14 L45.2 16.6 L46.3 11.5 L42.4 8 L47.6 7.4 Z"/>',
+    // Snake
+    Z:
+      '<path class="sk-o" d="M27 77 C17 71 27 60 44 64 C62 68 73 60 65 50 C58 41 40 46 41 35 C42 28 50 24.5 56 26"/>' +
+      '<path class="sk" d="M27 77 C17 71 27 60 44 64 C62 68 73 60 65 50 C58 41 40 46 41 35 C42 28 50 24.5 56 26"/>' +
+      '<path class="sk-dots" d="M24 72 L24 72 M34 63 L34 63 M53 66.5 L53 66.5 M66 56 L66 56 M52 44 L52 44 M42 38 L42 38"/>' +
+      '<ellipse class="b" cx="61" cy="25.5" rx="9.5" ry="6.6" transform="rotate(-12 61 25.5)"/>' +
+      '<circle class="eye" cx="63.5" cy="22.6" r="1.6"/>' +
+      '<path class="tongue" d="M70 25 L76.5 24 M76.5 24 L79.5 21.2 M76.5 24 L79.8 26.4"/>',
   };
+
+  // Snowy: a snowman whose heads show its remaining lives
+  const SNOWY_HEADS = {
+    1: [[50, 24, 9]],
+    2: [[42, 25.5, 7.8], [58, 25.5, 7.8]],
+    3: [[36, 28, 7.4], [50, 21.5, 7.4], [64, 28, 7.4]],
+  };
+  function snowy(h) {
+    const heads = SNOWY_HEADS[Math.max(1, Math.min(3, h || 3))];
+    let s =
+      '<path class="stick" d="M31 49 L15 38 M20 41.5 L14.5 44 M69 49 L85 38 M80 41.5 L85.5 44"/>' +
+      '<circle class="b" cx="50" cy="65" r="15.5"/>' +
+      '<circle class="b" cx="50" cy="45" r="11.5"/>' +
+      '<path class="scarf" d="M38.5 35.5 Q50 41 61.5 35.5 L61.5 39.5 Q50 45 38.5 39.5 Z"/>' +
+      '<path class="scarf" d="M54 39.5 L58.5 51 L52.5 50.5 Z"/>' +
+      '<circle class="gem" cx="50" cy="46" r="1.8"/><circle class="gem" cx="50" cy="52" r="1.8"/>' +
+      '<circle class="gem" cx="50" cy="61" r="2"/><circle class="gem" cx="50" cy="68" r="2"/>';
+    for (const [x, y, r] of heads) {
+      s += '<circle class="b" cx="' + x + '" cy="' + y + '" r="' + r + '"/>' +
+        '<circle class="eye" cx="' + (x - 2.6) + '" cy="' + (y - 1.6) + '" r="1.15"/>' +
+        '<circle class="eye" cx="' + (x + 2.6) + '" cy="' + (y - 1.6) + '" r="1.15"/>' +
+        '<path class="carrot" d="M' + x + ' ' + (y + 0.6) + ' l6.5 1.6 l-6.5 1.6 Z"/>';
+    }
+    return s;
+  }
+
+  function hat(x, y, a, sc) {
+    return '<g class="hat" transform="translate(' + x + ' ' + y + ') rotate(' + a + ') scale(' + sc + ')">' +
+      '<path class="hat-r" d="M-11 0 C-9 -12 0 -22 12 -21 C17 -20.5 19.5 -16 18.5 -11.5 C14 -14.5 9.5 -13.5 7.5 -8.5 C6 -5 8 -1.5 11 0 Z"/>' +
+      '<rect class="hat-f" x="-13" y="-3.2" width="26" height="7.5" rx="3.75"/>' +
+      '<circle class="hat-f" cx="18.6" cy="-11" r="4.3"/>' +
+      '</g>';
+  }
+
+  // where each piece wears its Santa hat: [x, y, angle, scale]
+  const HAT_AT = {
+    P: [50, 21, -14, 0.95], R: [50, 17, -6, 1.15], B: [50, 12, -14, 0.9], N: [45, 19, -22, 0.9],
+    Q: [50, 13, -10, 1.05], K: [50, 12, -10, 1.0], C: [42, 22, -16, 0.85], D: [43, 19, -24, 0.8],
+    A: [51, 11, -10, 0.85], T: [50, 12, -8, 0.95], Z: [60, 20.5, -18, 0.62],
+  };
+
+  function svg(t, o, opt) {
+    opt = opt || {};
+    let body;
+    if (t === 'S') body = snowy(opt.h);
+    else if (t === 'T') body = SHAPES.T + (opt.hat ? '' : SHAPES.TREE_STAR);
+    else body = SHAPES[t] || '';
+    let inner = body + BASE;
+    if (opt.hat) {
+      if (t === 'S') {
+        const heads = SNOWY_HEADS[Math.max(1, Math.min(3, opt.h || 3))];
+        for (const [x, y, r] of heads) inner += hat(x, y - r + 2.5, -12, heads.length === 1 ? 0.62 : 0.5);
+      } else if (HAT_AT[t]) {
+        const [x, y, a, sc] = HAT_AT[t];
+        inner += hat(x, y, a, sc);
+      }
+      inner = '<g transform="translate(4 8) scale(.92)">' + inner + '</g>';
+    }
+    return '<svg class="pc pc-' + o + (opt.hat ? ' festive' : '') + '" viewBox="0 0 100 100" aria-hidden="true" focusable="false">' + inner + '</svg>';
+  }
 
   const DEFS =
     '<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>' +
@@ -85,12 +170,8 @@
     '<linearGradient id="g-n" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7fd0c2"/><stop offset=".5" stop-color="#2f8a80"/><stop offset="1" stop-color="#16504a"/></linearGradient>' +
     '<linearGradient id="g-ban" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff59a"/><stop offset=".5" stop-color="#f7cf2b"/><stop offset="1" stop-color="#d99706"/></linearGradient>' +
     '<linearGradient id="g-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbe9a6"/><stop offset=".55" stop-color="#d4a94a"/><stop offset="1" stop-color="#94701f"/></linearGradient>' +
+    '<linearGradient id="g-hat" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff5a52"/><stop offset=".55" stop-color="#d4201f"/><stop offset="1" stop-color="#8e0f12"/></linearGradient>' +
     '</defs></svg>';
-
-  function svg(t, o) {
-    return '<svg class="pc pc-' + o + '" viewBox="0 0 100 100" aria-hidden="true" focusable="false">' +
-      (SHAPES[t] || '') + BASE + '</svg>';
-  }
 
   function inject() {
     if (document.getElementById('g-w')) return;

@@ -107,10 +107,12 @@ async function handleApi(req, res, url) {
     const color = body.color === 'w' || body.color === 'b' ? body.color : (Math.random() < 0.5 ? 'w' : 'b');
     const id = newRoomId();
     const token = newToken();
+    const variant = E.VARIANTS[body.variant] ? body.variant : E.DEFAULT_VARIANT;
     const room = {
       id,
+      variant,
       seats: { w: null, b: null },
-      match: new E.Match(),
+      match: new E.Match({ variant }),
       clients: new Set(),
       rematch: { w: false, b: false },
       created: Date.now(),
@@ -118,7 +120,7 @@ async function handleApi(req, res, url) {
     };
     room.seats[color] = { token, name: cleanName(body.name, color === 'w' ? 'White' : 'Black') };
     rooms.set(id, room);
-    return json(res, 200, { room: id, token, color });
+    return json(res, 200, { room: id, token, color, variant });
   }
 
   const m = p.match(/^\/api\/rooms\/([A-Za-z0-9]{6})\/(join|stream|action)$/);
@@ -190,7 +192,7 @@ async function handleApi(req, res, url) {
           const w = room.seats.w;
           room.seats.w = room.seats.b; // swap colours for the next game
           room.seats.b = w;
-          room.match = new E.Match();
+          room.match = new E.Match({ variant: room.variant });
           room.rematch = { w: false, b: false };
           maybeStart(room);
         }

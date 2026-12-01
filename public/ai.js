@@ -20,8 +20,10 @@
     { id: 'god', name: 'God', blurb: 'Searches as deep as time allows.', depth: 40, q: 10, time: 6500, noise: 0, blunder: 0, think: [300, 600] },
   ];
 
-  const VAL = { K: 0, Q: 900, R: 480, A: 470, B: 320, N: 300, P: 100, C: 230, D: 0, X: 0 };
-  const val = p => (p.t === 'D' ? 150 + 110 * (E.DRAGON_LIMIT - (p.d || 0)) : VAL[p.t]);
+  const VAL = { K: 0, Q: 900, R: 480, A: 470, B: 320, N: 300, P: 100, C: 230, D: 0, T: 380, S: 0, Z: 260, X: 0 };
+  const val = p => (p.t === 'D' ? 150 + 110 * (E.DRAGON_LIMIT - (p.d || 0))
+    : p.t === 'S' ? 780 + 110 * (p.h || E.SNOWY_LIVES) // a queen that takes several hits
+    : VAL[p.t]);
   const countWeight = frac => 40 + 260 * Math.min(1, Math.max(0, frac)) ** 2;
 
   // ---- positional terms ------------------------------------------------------
@@ -41,6 +43,8 @@
       case 'Q': return CENTER[s] * 1.5;
       case 'R': case 'A': return rr * 3;
       case 'K': return rr === 0 ? 12 : rr === 1 ? 4 : -8 * rr;
+      case 'S': return CENTER[s] * 1.5;
+      case 'Z': return E.IS_CORNER[s] ? 25 : 0;
       default: return 0;
     }
   }
@@ -75,9 +79,10 @@
   }
 
   // ---- hashing ----------------------------------------------------------------
-  const TIDX = { K: 0, Q: 1, R: 2, B: 3, N: 4, P: 5, C: 6, D: 7, A: 8, X: 9 };
+  const TIDX = { K: 0, Q: 1, R: 2, B: 3, N: 4, P: 5, C: 6, D: 7, A: 8, X: 9, T: 10, S: 11, Z: 12 };
   const OIDX = { w: 0, b: 1, n: 2 };
-  const Z1 = new Uint32Array(64 * 180), Z2 = new Uint32Array(64 * 180);
+  const ZW = 3 * 13 * 6; // owners × types × extra state
+  const Z1 = new Uint32Array(64 * ZW), Z2 = new Uint32Array(64 * ZW);
   (function () {
     let x = 0x9e3779b9;
     const rnd = () => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return x >>> 0; };
@@ -90,8 +95,8 @@
     for (let s = 0; s < 64; s++) {
       const p = b[s];
       if (!p) continue;
-      const extra = p.t === 'D' ? (p.d || 0) : p.t === 'C' ? (p.c || 0) : 0;
-      const i = s * 180 + (OIDX[p.o] * 10 + TIDX[p.t]) * 6 + extra;
+      const extra = p.t === 'D' ? (p.d || 0) : p.t === 'C' || p.t === 'T' ? (p.c || 0) : p.t === 'S' ? (p.h || 0) : 0;
+      const i = s * ZW + (OIDX[p.o] * 13 + TIDX[p.t]) * 6 + extra;
       h1 ^= Z1[i]; h2 ^= Z2[i];
     }
     return (h1 >>> 0) * 2097152 + (h2 & 0x1fffff);
@@ -109,12 +114,14 @@
         case 'B': return cf * 2 + rr * 1.5;
         case 'Q': return cf * 2 + rr;
         case 'R': case 'A': return rr * 3 + cf;
-        case 'D': case 'C': return (3 - rr) * 3 + cf;
+        case 'D': case 'C': case 'T': return (3 - rr) * 3 + cf;
+        case 'S': return cf * 2 + rr;
+        case 'Z': return (rr === 0 && (f === 0 || f === 7)) ? 50 : (3 - rr) + (3.5 - cf);
         default: return cf;
       }
     };
     for (const c of [W, B]) {
-      for (const t of ['Q', 'R', 'B', 'N', 'P', 'C', 'D', 'A']) {
+      for (const t of ['Q', 'R', 'B', 'N', 'P', 'C', 'D', 'A', 'T', 'S', 'Z']) {
         const list = [];
         for (let s = 0; s < 64; s++) {
           if (!E.inHalf(s, c)) continue;
@@ -201,7 +208,12 @@
   }
 
   const sameMove = (a, b) => !!a && !!b && a.from === b.from && a.to === b.to && (a.promo || null) === (b.promo || null);
-  const gain = (q, ctx) => (q.o === N ? val(q) + ctx.countW : 2 * (val(q) + ctx.countW));
+  /** Rough value of capturing q with attacker a (used for ordering and pruning). */
+  const gain = (q, ctx, a) => {
+    if (E.isHit(q)) return 160;                                   // knocks one head off Snowy
+    if (a && a.t === 'Z') return q.o === N ? 60 : val(q) + ctx.countW; // eaten: gone, not recruited
+    return q.o === N ? val(q) + ctx.countW : 2 * (val(q) + ctx.countW);
+  };
 
   function orderMoves(st, moves, ttMove, killers, ctx) {
     const b = st.board;
@@ -210,7 +222,7 @@
       if (ttMove && sameMove(m, ttMove)) s = 1e9;
       else {
         const q = b[m.to];
-        if (q) s = 1e6 + gain(q, ctx) * 8 - val(b[m.from]) / 8;
+        if (q) s = 1e6 + gain(q, ctx, b[m.from]) * 8 - val(b[m.from]) / 8;
         if (m.promo) s += 5e5 + VAL[m.promo];
         if (!q && killers && (sameMove(m, killers[0]) || sameMove(m, killers[1]))) s += 4e5;
       }
@@ -236,14 +248,14 @@
     if (!moves.length) return stand;
     for (const m of moves) {
       const q = b[m.to];
-      m.o = q ? gain(q, ctx) * 16 - val(b[m.from]) / 8 : 800;
+      m.o = q ? gain(q, ctx, b[m.from]) * 16 - val(b[m.from]) / 8 : 800;
     }
     moves.sort((x, y) => y.o - x.o);
     let best = stand, dragonCaps = 0;
     for (const mv of moves) {
       if (b[mv.from].t === 'D' && ++dragonCaps > 2) continue;
       const q = b[mv.to];
-      if (q && stand + gain(q, ctx) + 200 < alpha) continue; // delta pruning
+      if (q && stand + gain(q, ctx, b[mv.from]) + 200 < alpha) continue; // delta pruning
       const ch = child(st, mv);
       if (!ch) continue;
       const sc = -qsearch(ch, -beta, -alpha, ply + 1, qd + 1, ctx);

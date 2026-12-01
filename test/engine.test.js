@@ -195,6 +195,106 @@ test('game end at 15 minutes scores pieces', () => {
   assert.ok(['time', 'checkmate', 'stalemate'].includes(m.result.reason), m.result.reason);
 });
 
+console.log('Christmas edition');
+
+test('editions: Christmas is the default and spawns the three new pieces; classic does not', () => {
+  assert.strictEqual(new E.Match().variant, 'xmas');
+  assert.deepStrictEqual(E.VARIANTS.xmas.spawn.slice(-3), ['T', 'S', 'Z']);
+  assert.ok(!E.VARIANTS.classic.spawn.includes('S'));
+  const seen = new Set();
+  for (let i = 0; i < 400; i++) {
+    const m = new E.Match({ variant: 'xmas' }); m.start(0, 0); m.tick(10000);
+    for (const p of m.state.board) if (p && p.o === 'n') seen.add(p.t);
+  }
+  ['T', 'S', 'Z'].forEach(t => assert.ok(seen.has(t), t + ' never spawned'));
+  const c = new E.Match({ variant: 'classic' }); c.start(0, 0);
+  for (let t = 10000; t <= 25000; t += 5000) c.tick(t);
+  assert.ok(c.state.board.every(p => !p || !['T', 'S', 'Z'].includes(p.t)));
+});
+
+test('Jolly Tree moves like a king, gives check, and can be recruited', () => {
+  const st = position([['e1', 'K', 'w'], ['h8', 'K', 'b'], ['d4', 'T', 'w'], ['c5', 'N', 'n']]);
+  const m = E.legalMoves(st).filter(x => x.from === sq('d4'));
+  assert.strictEqual(m.length, 8);
+  assert.ok(has(m, 'd4', 'c5'));
+  const chk = position([['e1', 'K', 'w'], ['e8', 'K', 'b'], ['e7', 'T', 'w']], 'b');
+  assert.ok(E.inCheck(chk.board, 'b'), 'a tree next to the king gives check');
+});
+
+test('Jolly Tree: after five completed turns the most advanced pawn becomes a queen', () => {
+  const st = position([['e1', 'K', 'w'], ['h8', 'K', 'b'], ['a1', 'T', 'w', { c: 4 }],
+    ['b3', 'P', 'w'], ['g5', 'P', 'w'], ['c5', 'P', 'w'], ['h2', 'P', 'b']]);
+  const res = E.playMove(st, { from: sq('e1'), to: sq('f1') }, null);
+  assert.strictEqual(res.board[sq('c5')].t, 'Q', 'c5 and g5 tie on rank; a→h picks c5');
+  assert.strictEqual(res.board[sq('g5')].t, 'P');
+  assert.strictEqual(res.board[sq('a1')].c, 0);
+  assert.deepStrictEqual(res.fx.tree, [sq('c5')]);
+  const early = position([['e1', 'K', 'w'], ['h8', 'K', 'b'], ['a1', 'T', 'w', { c: 3 }], ['b3', 'P', 'w']]);
+  assert.strictEqual(E.playMove(early, { from: sq('e1'), to: sq('f1') }, null).board[sq('b3')].t, 'P');
+});
+
+test('Snowy moves like a queen and takes three hits: two heads off, then recruited with 3 heads', () => {
+  let st = position([['e1', 'K', 'w'], ['h8', 'K', 'b'], ['a1', 'R', 'w'], ['a6', 'S', 'b'], ['d4', 'S', 'w']]);
+  assert.strictEqual(E.legalMoves(st).filter(x => x.from === sq('d4')).length, 25, 'queen moves from d4 (a1 rook and h8 king block)');
+  let res = E.playMove(st, { from: sq('a1'), to: sq('a6') }, null);
+  assert.strictEqual(res.board[sq('a1')].t, 'R', 'attacker stays');
+  assert.strictEqual(res.board[sq('a6')].h, 2);
+  assert.strictEqual(res.recruits.length, 0);
+  st = position([['e1', 'K', 'w'], ['h8', 'K', 'b'], ['a1', 'R', 'w'], ['a6', 'S', 'b', { h: 1 }]]);
+  res = E.playMove(st, { from: sq('a1'), to: sq('a6') }, null);
+  assert.strictEqual(res.board[sq('a6')].t, 'R', 'last head: normal capture');
+  assert.strictEqual(res.recruits[0].t, 'S');
+  assert.strictEqual(res.recruits[0].o, 'w');
+  assert.strictEqual(res.recruits[0].h, 3, 'rebuilt with all heads');
+});
+
+test('a pawn hitting a many-headed Snowy on the last rank does not promote', () => {
+  const st = position([['e1', 'K', 'w'], ['a8', 'K', 'b'], ['g7', 'P', 'w'], ['h8', 'S', 'b']]);
+  const hits = E.legalMoves(st).filter(m => m.from === sq('g7') && m.to === sq('h8'));
+  assert.strictEqual(hits.length, 1);
+  assert.ok(!hits[0].promo);
+});
+
+test('Snake only goes into corners, eats what is there (gone, not recruited), and threatens corners', () => {
+  const st = position([['e1', 'K', 'w'], ['e8', 'K', 'b'], ['d4', 'Z', 'w'], ['h8', 'Q', 'b'], ['a8', 'N', 'n'], ['h1', 'P', 'w']]);
+  const m = E.legalMoves(st).filter(x => x.from === sq('d4')).map(x => E.sqName(x.to)).sort();
+  assert.deepStrictEqual(m, ['a1', 'a8', 'h8'], 'empty a1, neutral a8, enemy h8; never its own pawn or any other square');
+  const res = E.playMove(st, { from: sq('d4'), to: sq('h8') }, null);
+  assert.strictEqual(res.board[sq('h8')].t, 'Z');
+  assert.strictEqual(res.recruits.length, 0, 'eaten, not recruited');
+  assert.strictEqual(res.fx.eaten.t, 'Q');
+  const corner = position([['a1', 'K', 'w'], ['e8', 'K', 'b'], ['d5', 'Z', 'b']]);
+  assert.ok(E.inCheck(corner.board, 'w'), 'a king in a corner is in check from an enemy snake');
+  const step = position([['b2', 'K', 'w'], ['e8', 'K', 'b'], ['d5', 'Z', 'b']]);
+  assert.ok(!has(E.legalMoves(step), 'b2', 'a1'), 'king cannot step into a corner the snake threatens');
+  assert.ok(has(E.legalMoves(step), 'b2', 'a2'));
+});
+
+test('Christmas AI vs AI games run without errors', () => {
+  for (let g = 0; g < 3; g++) {
+    const m = new E.Match({ variant: 'xmas' });
+    m.start(0, 0);
+    let t = 0;
+    while (m.phase === 'play' && m.state.ply < 140) {
+      t += 3000;
+      m.tick(t);
+      if (m.phase !== 'play') break;
+      const side = m.state.turn;
+      const mv = AI.think(m.state, { level: g + 1, frac: t / E.GAME_MS, time: 60 });
+      const r = m.move(side, mv, t);
+      assert.ok(r.ok, r.error);
+      while (m.sub && m.phase === 'play') {
+        const s = AI.choosePlacement(m.sub.board, side, m.sub.recruits[0], m.sub.recruits.slice(1), { level: g + 1 });
+        const pr = m.place(side, s, t);
+        assert.ok(pr.ok, pr.error);
+      }
+    }
+    const kinds = new Set(m.log.filter(e => e.k === 'spawn').map(e => e.t));
+    const n = E.countPieces(m.state.board);
+    console.log(`    xmas game ${g + 1}: ${m.phase === 'over' ? m.result.reason : 'ply limit'} after ${m.state.ply} turns, army ${n.w}–${n.b}, spawned ${[...kinds].join('')}`);
+  }
+});
+
 console.log('AI');
 
 test('AI takes a free queen and finds mate in one', () => {
